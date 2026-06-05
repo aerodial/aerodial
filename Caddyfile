@@ -1,0 +1,48 @@
+# AeroDial cloud TLS termination.
+# Default = self-signed (Caddy's local CA). Users click through the warning
+# once per origin (so once at :443 AND once at :8443; also :9443 if telemetry
+# is on).
+#
+# The site addresses use {$CADDY_HOST:localhost} so Caddy's internal CA issues
+# a cert whose SAN matches the host the browser asks for. Without this, an
+# IP-based request fails the SNI match and Caddy returns "TLS internal error".
+# CADDY_HOST is wired up in docker-compose.yml from PUBLIC_NAT_IP / ASTERISK_SERVER_HOST.
+#
+# `default_sni` is required because browsers (and curl) do NOT send SNI when
+# the URL host is a raw IP (RFC 6066). Without it Caddy can't pick a site
+# policy and aborts with "tlsv1 alert internal error".
+#
+# To use a real domain with Let's Encrypt:
+#   - set CADDY_HOST=yourdomain.com
+#   - remove every `tls internal` line
+#   - make sure ports 80 + 443 are open in the SG (ACME HTTP-01)
+
+{
+    default_sni {$CADDY_HOST:localhost}
+}
+
+# Frontend (React app served by nginx in the frontend container on :80)
+{$CADDY_HOST:localhost}:443 {
+    tls internal
+    reverse_proxy frontend:80
+}
+
+# SIP WebSocket (Asterisk transport-wss on :8089). Caddy terminates a
+# browser-trusted TLS connection and bridges to Asterisk's self-signed
+# WSS inside the docker network.
+{$CADDY_HOST:localhost}:8443 {
+    tls internal
+    reverse_proxy asterisk:8089 {
+        transport http {
+            tls
+            tls_insecure_skip_verify
+        }
+    }
+}
+
+# Homer dashboard — only resolvable when `--profile telemetry` is also up.
+# If telemetry is off, hitting :9443 returns 502; that's expected.
+{$CADDY_HOST:localhost}:9443 {
+    tls internal
+    reverse_proxy homer-webapp:80
+}

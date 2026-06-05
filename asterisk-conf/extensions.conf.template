@@ -1,0 +1,155 @@
+[general]
+static=yes
+writeprotect=no
+
+[outbound]
+exten => h,1,NoOp(Call successfully hung up. Ending dialplan.)
+exten => h,n,Hangup()
+
+exten => _[+0-9a-zA-Z]!,1,NoOp(Incoming WebRTC Call to ${EXTEN})
+
+    ; Grab the browser's Call-ID as the Master Trace ID
+    same => n,Set(__INBOUND_CALLID=${PJSIP_HEADER(read,Call-ID)})
+    same => n,NoOp(Master Trace ID (Browser Call-ID): ${INBOUND_CALLID})
+    
+    same => n,Set(CLIENT_PREF=${PJSIP_HEADER(read,X-Transport-Preference)})
+    same => n,Set(TARGET_URI=${PJSIP_HEADER(read,X-Target-URI)})
+    same => n,NoOp(Requested Target: ${TARGET_URI})
+
+    same => n,Set(DOMAIN_PART=${CUT(TARGET_URI,@,2)})
+
+    same => n,Set(__HDR_LIST=${PJSIP_HEADER(read,X-Pass-Headers)})
+    same => n,Set(IDX=1)
+    
+    same => n(readloop),Set(HDR_NAME=${CUT(HDR_LIST,\,,${IDX})})
+    same => n,GotoIf($["${HDR_NAME}" = ""]?dial) 
+    
+    same => n,Set(__HDR_VAL_${IDX}=${PJSIP_HEADER(read,${HDR_NAME})})
+    same => n,NoOp(Captured Custom Header: ${HDR_NAME} = ${HDR_VAL_${IDX}})
+    
+    same => n,Set(IDX=$[${IDX} + 1])
+    same => n,Goto(readloop)
+
+    ; ==========================================================
+    ; Dial immediately - let Asterisk handle early media automatically
+    ; ==========================================================
+   
+    same => n(dial),Set(__CALLER_EP=${CHANNEL(endpoint)})
+
+    same => n,GotoIf($["${DOMAIN_PART}" = ""]?reject-no-domain)
+
+    same => n,Progress()
+    same => n,Wait(0.8)
+
+    same => n,GotoIf($["${CLIENT_PREF}" = "tls"]?tls-route:udp-route)
+
+    ; --- TLS ROUTE ---
+    same => n(tls-route),NoOp(Routing explicit URI securely: sip:${TARGET_URI})
+    same => n,Dial(PJSIP/outbound-tls/sip:${TARGET_URI},30,b(inject-headers^s^1))
+    same => n,Hangup()
+
+    ; --- UDP ROUTE ---
+    same => n(udp-route),NoOp(Routing explicit URI via UDP: sip:${TARGET_URI})
+    same => n,Dial(PJSIP/outbound-udp/sip:${TARGET_URI},30,b(inject-headers^s^1))
+    same => n,Hangup()
+
+    ; --- REJECTION HANDLER ---
+    same => n(reject-no-domain),NoOp(ERROR: Call rejected. Strict routing enforced but no domain was provided in X-Target-URI.)
+    same => n,Hangup(21)
+
+; =========================================================
+; b() HANDLER: Injects Browser Call-ID to PSTN as Unified Trace ID
+; =========================================================
+[inject-headers]
+exten => s,1,NoOp(Pre-dial: Injecting headers on Leg B)
+
+    same => n,Set(TRANSFER_CONTEXT=pstn-transfer-handler)
+    
+    ; Forward the browser's Call-ID as the unified trace ID
+    same => n,Set(PJSIP_HEADER(add,X-Unified-Trace-ID)=${INBOUND_CALLID})
+    same => n,Set(PJSIP_HEADER(add,X-Original-CallID)=${INBOUND_CALLID})
+
+    ; Loop through and inject dynamic custom headers
+    same => n,Set(IDX=1)
+
+    same => n(writeloop),Set(HDR_NAME=${CUT(HDR_LIST,\,,${IDX})})
+    same => n,GotoIf($["${HDR_NAME}" = ""]?done) 
+
+    same => n,Set(CUR_VAL=${URIDECODE(${HDR_VAL_${IDX}})})
+    same => n,Set(PJSIP_HEADER(add,${HDR_NAME})=${CUR_VAL})
+    
+    same => n,Set(IDX=$[${IDX} + 1])
+    same => n,Goto(writeloop)
+
+    same => n(done),Return()
+
+
+; =========================================================
+; NATIVE REFER TRANSFER HANDLER
+; =========================================================
+[pstn-transfer-handler]
+
+exten => h,1,NoOp(Transfer channel hung up gracefully)
+    same => n,Hangup()
+
+exten => external_replaces,1,NoOp(--- REMOTE ATTENDED TRANSFER DETECTED ---)
+    same => n,Goto(execute-transfer,1)
+
+exten => _[+0-9a-zA-Z]!,1,NoOp(--- BLIND TRANSFER DETECTED ---)
+    same => n,Goto(execute-transfer,1)
+
+exten => execute-transfer,1,NoOp(Processing Transfer. Full URI: ${SIPREFERTOHDR})
+    same => n,GotoIf($["${SIPREFERTOHDR}" = ""]?empty-uri)
+
+    same => n,Set(REQ_TRANSPORT=${TOLOWER(${PJSIP_PARSE_URI(${SIPREFERTOHDR},transport)})})
+    same => n,Set(TARGET_HOST=${TOLOWER(${PJSIP_PARSE_URI(${SIPREFERTOHDR},host)})})
+    
+    same => n,Set(OUTBOUND_EP=generic-outbound)
+    
+    same => n,GotoIf($["${TARGET_HOST}" = "__PSTN_GATEWAY_DOMAIN__"]?use-pstn)
+    same => n,Goto(check-transport)
+
+    same => n(use-pstn),Set(OUTBOUND_EP=outbound-udp)
+    same => n,NoOp(PSTN gateway domain detected. Overriding endpoint to: ${OUTBOUND_EP})
+
+    same => n(check-transport),GotoIf($["${REQ_TRANSPORT}" = "tls"]?do-tls:do-udp)
+
+    same => n(do-tls),NoOp(Transport: TLS)
+    same => n,Goto(dial-out)
+
+    same => n(do-udp),NoOp(Transport: UDP)
+    same => n,Goto(dial-out)
+
+    same => n(dial-out),Dial(PJSIP/${OUTBOUND_EP}/${SIPREFERTOHDR},30,b(inject-trace-id^s^1))
+
+    same => n,GotoIf($["${DIALSTATUS}" = "ANSWER"]?transfer-success:transfer-failed)
+
+
+    same => n(transfer-failed),NoOp(Transfer Failed. Reason: ${DIALSTATUS})
+    same => n,Hangup()
+
+    same => n(empty-uri),NoOp(ERROR: SIPREFERTOHDR is empty. Cannot execute transfer. Dropping call.)
+    same => n,Hangup()
+
+    same => n(transfer-success),NoOp(Transfer Completed Successfully)
+    same => n,Hangup()
+
+
+; =========================================================
+; b() HANDLER: Injects Trace ID & Original CallID
+; =========================================================
+[inject-trace-id]
+exten => s,1,NoOp(Pre-dial: Injecting X-Unified-Trace-ID for Transfer Leg)
+    same => n,Set(PJSIP_HEADER(add,X-Unified-Trace-ID)=${INBOUND_CALLID})
+    same => n,Set(PJSIP_HEADER(add,X-Original-CallID)=${INBOUND_CALLID})
+    same => n,Return()
+
+; =========================================================
+; Catch-all for unsolicited inbound INVITEs hitting the outbound
+; endpoints (referenced via context=drop-inbound in pjsip.conf).
+; AeroDial is outbound-only — reject everything cleanly.
+; =========================================================
+[drop-inbound]
+exten => _.,1,NoOp(Rejecting inbound INVITE on outbound endpoint — AeroDial is outbound-only)
+    same => n,Hangup(21)
+

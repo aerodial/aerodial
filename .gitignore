@@ -1,0 +1,60 @@
+# ===================================
+# AeroDial .gitignore
+# ===================================
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+frontend/public/env-config.js
+
+# TLS Keys & Certificates
+asterisk-conf/keys/*.pem
+asterisk-conf/keys/*.key
+asterisk-conf/keys/*.crt
+
+# Asterisk Generated Configs (from templates)
+asterisk-conf/pjsip.conf
+asterisk-conf/extensions.conf
+asterisk-conf/hep.conf
+asterisk-conf/rtp.conf
+
+# Logs
+asterisk-logs/**
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Asterisk Runtime
+asterisk-conf/*.pid
+asterisk-conf/astdb*
+
+# Node & Dependencies
+node_modules/
+
+# Build Outputs
+dist/
+dist-ssr/
+build/
+*.local
+
+# Docker
+docker-compose.override.yml
+postgres_data/
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# MacOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Bootstrap (if dynamically generated)
+bootstrap/*
+!bootstrap/.gitkeep

@@ -1,0 +1,4 @@
+[general]
+enabled = yes
+capture_address = __HOMER_CAPTURE_IP__:9060
+uuid_type = call-id

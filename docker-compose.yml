@@ -1,0 +1,167 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
+services:
+  frontend:
+    build: ./frontend   
+    container_name: aerodial-frontend
+    ports:
+      - "5173:80"
+    environment:
+      - ASTERISK_SERVER_HOST=${ASTERISK_SERVER_HOST:-localhost}
+      - ASTERISK_WS_PORT=${ASTERISK_WS_PORT:-8089}
+      - SIP_PASSWORD=${SIP_PASSWORD:-changeme}
+      - TELEMETRY_URL=${TELEMETRY_URL:-}
+      - PSTN_GATEWAY_DOMAIN=${PSTN_GATEWAY_DOMAIN:-}
+      - PSTN_TRANSPORT=${PSTN_TRANSPORT:-tls}
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [aerodial]
+ 
+  asterisk:
+    image: andrius/asterisk:22
+    container_name: aerodial-asterisk
+    ports:
+      # AeroDial is outbound-only. We do NOT publish 5060/5061 on the host
+      # — Asterisk still binds to them inside the container for its outbound
+      # SIP/TLS transports, and Docker NAT + stateful conntrack handle return
+      # traffic from the trunk. Publishing them would expose Asterisk to the
+      # internet for nothing.
+      - "8089:8089/tcp"
+      - "10000-10100:10000-10100/udp"
+    environment:
+      - PUBLIC_NAT_IP=${PUBLIC_NAT_IP:-}
+      - LOCAL_SUBNETS=${LOCAL_SUBNETS:-127.0.0.1/8,172.16.0.0/12}
+      - SIP_PASSWORD=${SIP_PASSWORD:-changeme}
+      - PSTN_GATEWAY_DOMAIN=${PSTN_GATEWAY_DOMAIN:-pstn.example.com}
+      - HOMER_CAPTURE_IP=${HOMER_CAPTURE_IP:-}
+      - RTP_START=${RTP_START:-10000}
+      - RTP_END=${RTP_END:-10100}
+      - STUN_SERVER=${STUN_SERVER:-stun.l.google.com:19302}
+    volumes:
+      - ./asterisk-conf:/etc/asterisk
+      - ./asterisk-logs:/var/log/asterisk
+      - ./asterisk-conf/moh:/var/lib/asterisk/moh/custom_moh
+      - ./asterisk-entrypoint.sh:/asterisk-entrypoint.sh
+    entrypoint: ["/asterisk-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD", "asterisk", "-rx", "core show uptime"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [aerodial]
+    depends_on:
+      heplify-server:
+        condition: service_started
+        required: false
+
+  db:
+    image: postgres:16-alpine
+    container_name: aerodial-homer-postgres
+    profiles: ["telemetry"]
+    environment:
+      POSTGRES_PASSWORD: ${HOMER_DB_PASSWORD:-homerpassword}
+      POSTGRES_USER: ${HOMER_DB_USER:-root}
+    expose:
+      - 5432
+    restart: unless-stopped
+    volumes:
+      - ./init-user-db.sh:/docker-entrypoint-initdb.d/init-user-db.sh
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "psql -h 'localhost' -U \"${HOMER_DB_USER:-root}\" -c '\\l'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s    
+      start_interval: 2s  
+    logging: *default-logging
+    networks: [aerodial]
+
+  heplify-server:
+    image: ghcr.io/sipcapture/heplify-server:v1.60.1
+    container_name: aerodial-heplify-server
+    profiles: ["telemetry"]
+    command:
+      - './heplify-server'
+    environment:
+      - "HEPLIFYSERVER_HEPADDR=0.0.0.0:9060"
+      - "HEPLIFYSERVER_HEPTCPADDR=0.0.0.0:9061"
+      - "HEPLIFYSERVER_DBSHEMA=homer7"
+      - "HEPLIFYSERVER_DBDRIVER=postgres"
+      - "HEPLIFYSERVER_DBADDR=db:5432"
+      - "HEPLIFYSERVER_DBUSER=${HOMER_DB_USER:-root}"
+      - "HEPLIFYSERVER_DBPASS=${HOMER_DB_PASSWORD:-homerpassword}"
+      - "HEPLIFYSERVER_DBDATATABLE=homer_data"
+      - "HEPLIFYSERVER_DBCONFTABLE=homer_config"
+      - "HEPLIFYSERVER_DBROTATE=true"
+      - "HEPLIFYSERVER_DBDROPDAYS=7"
+      - "HEPLIFYSERVER_LOGLVL=info"
+      - "HEPLIFYSERVER_LOGSTD=true"
+      - "HEPLIFYSERVER_DEDUP=false"
+      - "HEPLIFYSERVER_CUSTOMHEADER=X-Original-CallID"
+      - "HEPLIFYSERVER_ALEGIDS=X-Original-CallID"
+      - "HEPLIFYSERVER_FORCEALEGID=true"
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    logging: *default-logging
+    networks: [aerodial]
+
+  homer-webapp:
+    container_name: aerodial-homer-webapp
+    image: ghcr.io/sipcapture/homer-app:1.5.15
+    profiles: ["telemetry"]
+    environment:
+      - "DB_HOST=db"
+      - "DB_USER=${HOMER_DB_USER:-root}"
+      - "DB_PASS=${HOMER_DB_PASSWORD:-homerpassword}"
+      - "DB_KEEPALIVE=false"
+      - "HOMER_LOGLEVEL=info"
+    restart: unless-stopped
+    ports:
+      - "9080:80"
+    volumes:
+      - ./bootstrap:/app/bootstrap
+    logging: *default-logging
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [aerodial]
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: aerodial-caddy
+    profiles: ["tls"]
+    ports:
+      - "443:443"
+      - "8443:8443"
+      - "9443:9443"
+    environment:
+      # Host used in Caddyfile site addresses so the self-signed cert's SAN
+      # matches what the browser asks for. Defaults to the SIP server host
+      # (the IP for Mode 2, the hostname for Mode 3).
+      CADDY_HOST: "${ASTERISK_SERVER_HOST:-localhost}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [aerodial]
+
+volumes:
+  postgres_data: {}
+  caddy_data: {}
+  caddy_config: {}
+
+networks:
+  aerodial:
+    name: aerodial-net
+    driver: bridge
