@@ -1,0 +1,19 @@
+title = "AeroDial Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented placeholders and sample-only values"
+regexes = [
+  '''your_secure_sip_password''',
+  '''homerpassword''',
+  '''changeme''',
+  '''pstn\.example\.com''',
+  '''sbc[0-9]?\.example\.com''',
+  '''203\.0\.113\.[0-9]+''',
+  '''\+15551234567''',
+  '''\+18005559999''',
+  '''0073696d2d636f6e762d757569642d313233342d353637382d396162632d64656630''',
+  '''61726E3A6177733A636F6E6E6563743A75732D656173742D313A3131313132323232333333333A696E7374616E63652F73696D2D696E7374616E63652D75756964''',
+]
