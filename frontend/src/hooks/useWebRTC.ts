@@ -163,7 +163,7 @@ export function useWebRTC() {
 
       try {
         localStorage.setItem("aerodial_call_history", JSON.stringify(trimmed));
-      } catch (e) {
+      } catch {
         console.warn("localStorage full, pruning call history...");
         const emergencyPrune = updated.slice(0, 50);
         localStorage.setItem(
@@ -267,7 +267,7 @@ export function useWebRTC() {
       });
 
       setIsTelemetryConnected(true);
-    } catch (error) {
+    } catch {
       setIsTelemetryConnected(false);
     } finally {
       clearTimeout(timeoutId);

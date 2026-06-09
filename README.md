@@ -35,7 +35,7 @@ Perfect for testing VoIP systems, SIP trunks, contact center integrations, and V
 ### Five-minute install
 
 ```bash
-git clone https://github.com/yourusername/aerodial.git
+git clone https://github.com/observeai-rnd/aerodial.git
 cd aerodial
 ./setup.sh        # interactive: pick mode 1 (local), 2 (cloud + Caddy), or 3 (cloud + upstream TLS)
 ```
@@ -631,13 +631,17 @@ Almost every audio problem is an RTP path issue — SIP signaling succeeds, but 
 
 ## 📝 Contributing
 
-Contributions are welcome! Please:
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the
+development workflow and pull request expectations.
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+Before opening a PR, run the frontend checks when relevant:
+
+```bash
+cd frontend
+npm ci
+npm run lint
+npm run build
+```
 
 ---
 
@@ -650,6 +654,12 @@ Contributions are welcome! Please:
 - [ ] Change Homer credentials (`admin` / `sipcapture`)
 - [ ] Restrict Asterisk ingress to known IPs (firewall/security groups)
 - [ ] Store `.env` securely (never commit to public repos)
+- [ ] Review `frontend/public/env-config.template.js` for customer-specific
+      domains, phone numbers, hostnames, and SIP headers
+- [ ] Run a full-history secret scan before making a fork public:
+      `gitleaks detect --source . --verbose`
+
+Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
 
 ---
 

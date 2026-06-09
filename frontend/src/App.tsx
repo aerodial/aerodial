@@ -168,7 +168,7 @@ export default function App() {
       } else {
         setCustomHeaders([]);
       }
-    } catch (e) {
+    } catch {
       setDomain(call.target);
     }
   };
