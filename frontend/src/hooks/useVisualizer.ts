@@ -74,7 +74,7 @@ export function useVisualizer(
       localCtx.fillRect(0, 0, localCanvas.width, localCanvas.height);
       let xLocal = 0;
       for (let i = 0; i < bufferLength; i++) {
-        let barHeight = localData[i] / 2;
+        const barHeight = localData[i] / 2;
         localCtx.fillStyle = `rgb(50, 150, ${barHeight + 100})`;
         localCtx.fillRect(
           xLocal,
@@ -89,7 +89,7 @@ export function useVisualizer(
       remoteCtx.fillRect(0, 0, remoteCanvas.width, remoteCanvas.height);
       let xRemote = 0;
       for (let i = 0; i < bufferLength; i++) {
-        let barHeight = remoteData[i] / 2;
+        const barHeight = remoteData[i] / 2;
         remoteCtx.fillStyle = `rgb(${barHeight + 100}, 50, 150)`;
         remoteCtx.fillRect(
           xRemote,

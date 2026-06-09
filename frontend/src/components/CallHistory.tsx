@@ -25,8 +25,6 @@ export const CallHistory: React.FC<CallHistoryProps> = ({
   const pstnDomain = (
     (window as any).AERODIAL_CONFIG?.PSTN_GATEWAY_DOMAIN || ""
   ).trim();
-  const isPstn = (target: string) =>
-    !!pstnDomain && target.includes(pstnDomain);
 
   const filteredHistory = callHistory.filter((call) => {
     if (!historySearch.trim()) return true;

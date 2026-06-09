@@ -111,7 +111,7 @@ export const DialerForm: React.FC<DialerFormProps> = ({
           }
         });
       }
-    } catch (e) {
+    } catch {
       const lines = inviteText.split("\n");
       lines.forEach((line) => {
         const match = line.match(
