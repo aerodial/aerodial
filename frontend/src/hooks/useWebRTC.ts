@@ -65,6 +65,27 @@ export function useWebRTC() {
       setStatus("Idle — click reconnect");
     }, IDLE_DISCONNECT_MS);
   }, [IDLE_DISCONNECT_MS]);
+
+  const addLog = useCallback((message: string) => {
+    const now = new Date();
+
+    const localTime = now.toLocaleTimeString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    });
+
+    setLogs((prev) => {
+      const updatedLogs = [...prev, { time: localTime, message }];
+      const trimmedLogs = updatedLogs.slice(-100);
+      localStorage.setItem("aerodial_system_logs", JSON.stringify(trimmedLogs));
+      return trimmedLogs;
+    });
+  }, []);
+
   const [legBCallId, setLegBCallId] = useState<string | null>(null);
   const [isTelemetryConnected, setIsTelemetryConnected] = useState<boolean>(false);
 
@@ -97,7 +118,7 @@ export function useWebRTC() {
     navigator.mediaDevices.addEventListener("devicechange", fetchDevices);
     return () =>
       navigator.mediaDevices.removeEventListener("devicechange", fetchDevices);
-  }, []);
+  }, [addLog]);
 
   useEffect(() => {
     ringbackToneRef.current = new Audio("/sounds/ringback.wav");
@@ -111,26 +132,6 @@ export function useWebRTC() {
       ringbackToneRef.current.pause();
       ringbackToneRef.current.currentTime = 0; // Reset to start
     }
-  }, []);
-
-  const addLog = useCallback((message: string) => {
-    const now = new Date();
-
-    const localTime = now.toLocaleTimeString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    });
-
-    setLogs((prev) => {
-      const updatedLogs = [...prev, { time: localTime, message }];
-      const trimmedLogs = updatedLogs.slice(-100);
-      localStorage.setItem("aerodial_system_logs", JSON.stringify(trimmedLogs));
-      return trimmedLogs;
-    });
   }, []);
 
   const updateStatus = useCallback(

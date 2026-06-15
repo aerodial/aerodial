@@ -19,25 +19,63 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # gitleaks/gitleaks-action@v2 requires a paid GITLEAKS_LICENSE for org
+      # repos. The MIT-licensed CLI provides the same coverage without a license.
+      - name: Install Gitleaks
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION=8.30.1
+          curl -sSLf "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o gitleaks.tgz
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf gitleaks.tgz -C "$HOME/.local/bin" gitleaks
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/gitleaks" version
 
-  dependency-review:
-    name: Dependency review
+      - name: Scan repository
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+            gitleaks detect \
+              --source . \
+              --log-opts="${BASE}..${HEAD}" \
+              --redact \
+              --verbose \
+              --exit-code 1
+          else
+            gitleaks detect \
+              --source . \
+              --redact \
+              --verbose \
+              --exit-code 1
+          fi
+
+  dependency-audit:
+    name: Dependency audit
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # dependency-review-action requires GitHub Advanced Security on private repos.
+      - name: Audit dependencies
+        run: npm audit --audit-level=critical
 
   codeql:
     name: CodeQL
@@ -48,7 +86,7 @@ jobs:
         language: [javascript-typescript]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
@@ -58,5 +96,8 @@ jobs:
       - name: Autobuild
         uses: github/codeql-action/autobuild@v3
 
+      # Upload requires Code Security to be enabled on the repository.
       - name: Analyze
         uses: github/codeql-action/analyze@v3
+        with:
+          upload: false
