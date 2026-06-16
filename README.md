@@ -35,7 +35,7 @@ Perfect for testing VoIP systems, SIP trunks, contact center integrations, and V
 ### Five-minute install
 
 ```bash
-git clone https://github.com/observeai-rnd/aerodial.git
+git clone https://github.com/aerodial/aerodial.git
 cd aerodial
 ./setup.sh        # interactive: pick mode 1 (local), 2 (cloud + Caddy), or 3 (cloud + upstream TLS)
 ```
